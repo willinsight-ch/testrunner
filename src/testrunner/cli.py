@@ -1,9 +1,11 @@
-"""Command line: ``testrunner run`` and ``testrunner list``.
+"""Command line.
 
-Run it in the root of the project under test (the folder with ``testrunner.toml``)::
+    testrunner list                        # show the configured steps
+    testrunner run                         # run the steps in the current checkout as it is
+    testrunner run --only a,b              # re-run only some steps
+    testrunner merge --branch feature/x    # test «main + feature/x» in a separate folder, never pushed
 
-    uv run --project <testrunner checkout> testrunner run
-    testrunner run --only backend-pytest,backend-ruff     # re-run only what failed
+Run it in the root of the project (the folder with ``testrunner.toml``).
 """
 
 from __future__ import annotations
@@ -17,8 +19,9 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType
+from typing import IO, Any
 
-from . import __version__, result, verdict
+from . import __version__, merge, result, verdict
 from .config import CONFIG_NAME, Config, ConfigError, load
 from .execute import StepResult, console, run_step
 
@@ -26,59 +29,160 @@ EXIT_CONFIG = 3
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="testrunner", description="Generic test runner for willinsight projects"
-    )
+    parser = argparse.ArgumentParser(prog="testrunner", description="Generic test runner for willinsight projects")
     parser.add_argument("--version", action="version", version=f"testrunner {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_run = sub.add_parser("run", help="run the project's test steps and write result.json")
-    p_run.add_argument(
-        "--project", type=Path, default=Path.cwd(), help="project root (default: current folder)"
-    )
-    p_run.add_argument("--only", default="", help="comma-separated step names (default: all steps)")
-    p_run.add_argument("--fail-fast", action="store_true", help="stop after the first step that is not green")
-    p_run.add_argument("--results", type=Path, help="results folder (default: <project>/.testrunner/runs)")
-    p_run.add_argument("--worker", default="local", help="name of this worker, written into the result")
-    p_run.add_argument("--quiet", action="store_true", help="do not echo the step output, only the summary")
-
     p_list = sub.add_parser("list", help="show the configured steps")
     p_list.add_argument("--project", type=Path, default=Path.cwd())
+    p_list.add_argument("--config", type=Path, help="use this testrunner.toml instead of the project's own")
+
+    p_run = sub.add_parser("run", help="run the steps in the checkout as it is")
+    _run_options(p_run)
+
+    p_merge = sub.add_parser("merge", help="test «base + branch» in a separate worktree, never pushed")
+    _run_options(p_merge)
+    p_merge.add_argument("--branch", required=True, help="the branch to test (as on the remote)")
+    p_merge.add_argument("--base", default="main", help="the branch to merge into (default: main)")
+    p_merge.add_argument("--remote", default="origin")
+    p_merge.add_argument("--expect-head", help="refuse if the branch is not at this commit (full id)")
+    p_merge.add_argument("--workdir", type=Path, help="where the worktree goes (default: system temp folder)")
+    p_merge.add_argument("--no-fetch", action="store_true", help="use the remote refs as they are locally")
+    p_merge.add_argument("--keep", action="store_true", help="keep the worktree after the run (for debugging)")
 
     args = parser.parse_args(argv)
     out = console()
+    if args.command == "merge":
+        return _merge(args, out)
+
     try:
-        config = load(args.project / CONFIG_NAME)
+        config = load(args.config or args.project / CONFIG_NAME)
     except ConfigError as exc:
         print(f"[testrunner] configuration error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
-
     if args.command == "list":
         for s in config.steps:
             print(f"{s.name:24} {s.cwd:16} {s.timeout_min:4} min  {' '.join(s.run)}", file=out)
         return 0
-    return _run(args, config, out)
+    root: Path = args.project.resolve()
+    code, _ = run_suite(config, root, _results_dir(args, root), args, out, git=result.git_state(root))
+    return code
 
 
-def _run(args: argparse.Namespace, config: Config, out: object) -> int:
+def _run_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--config", type=Path, help="use this testrunner.toml instead of the project's own")
+    p.add_argument("--project", type=Path, default=Path.cwd(), help="project root (default: current folder)")
+    p.add_argument("--only", default="", help="comma-separated step names (default: all steps)")
+    p.add_argument("--fail-fast", action="store_true", help="stop after the first step that is not green")
+    p.add_argument("--results", type=Path, help="results folder (default: <project>/.testrunner/runs)")
+    p.add_argument("--worker", default="local", help="name of this worker, written into the result")
+    p.add_argument("--quiet", action="store_true", help="do not echo the step output, only the summary")
+
+
+def _results_dir(args: argparse.Namespace, root: Path) -> Path:
+    return (args.results or root / ".testrunner" / "runs").resolve()
+
+
+def new_run_id() -> str:
+    return datetime.now(UTC).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
+
+
+def _merge(args: argparse.Namespace, out: IO[str]) -> int:
+    root: Path = args.project.resolve()
+    results_root = _results_dir(args, root)
+    run_id = new_run_id()
+    _say(out, f"merging {args.branch} into {args.base} (never pushed)")
+    started_at = result.now_iso()
+    try:
+        merged = merge.prepare(
+            root,
+            args.branch,
+            base=args.base,
+            remote=args.remote,
+            workdir=args.workdir,
+            name=run_id,
+            fetch=not args.no_fetch,
+            expect_head=args.expect_head,
+        )
+    except merge.MergeError as exc:
+        reason = result.scrub(str(exc), {root: "<project>", (args.workdir or merge.default_workdir()): "<work>"})
+        data = result.refused(
+            run_id=run_id,
+            reason=reason,
+            started_at=started_at,
+            worker=args.worker,
+            merge={"base": args.base, "branch": args.branch, "conflict": exc.conflict},
+        )
+        result.write(results_root / run_id / "result.json", data)
+        _say(out, f"✘ ERROR · {reason}")
+        _say(out, f"  result: {results_root / run_id / 'result.json'}")
+        return verdict.exit_code("ERROR")
+
+    try:
+        _say(
+            out,
+            f"base {merged.base_commit[:12]} + head {merged.head_commit[:12]} = {merged.merged_commit[:12]}",
+        )
+        try:
+            config = load(args.config or merged.path / CONFIG_NAME)  # default: the branch's own, as merged
+        except ConfigError as exc:
+            data = result.refused(
+                run_id=run_id,
+                reason=f"configuration error: {exc}",
+                started_at=started_at,
+                worker=args.worker,
+                merge=merged.as_dict(),
+            )
+            result.write(results_root / run_id / "result.json", data)
+            _say(out, f"✘ ERROR · configuration error: {exc}")
+            return EXIT_CONFIG
+        git = {"commit": merged.merged_commit, "branch": f"{args.base}+{args.branch}", "dirty": False}
+        code, _ = run_suite(
+            config,
+            merged.path,
+            results_root,
+            args,
+            out,
+            git=git,
+            run_id=run_id,
+            extra={"merge": merged.as_dict()},
+        )
+        return code
+    finally:
+        if args.keep:
+            _say(out, f"  worktree kept: {merged.path}")
+        else:
+            merge.cleanup(root, merged.path)
+
+
+def run_suite(
+    config: Config,
+    root: Path,
+    results_root: Path,
+    args: argparse.Namespace,
+    out: IO[str],
+    *,
+    git: dict[str, Any],
+    run_id: str | None = None,
+    extra: dict[str, Any] | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Run the selected steps of ``config`` in ``root``; write ``results_root/<run_id>/result.json``."""
     only = [n.strip() for n in args.only.split(",") if n.strip()]
     try:
         steps = config.select(only)
     except ConfigError as exc:
         print(f"[testrunner] {exc}", file=sys.stderr)
-        return EXIT_CONFIG
+        return EXIT_CONFIG, {}
 
-    root: Path = args.project.resolve()
-    run_id = datetime.now(UTC).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
-    run_dir = (args.results or root / ".testrunner" / "runs") / run_id
+    run_id = run_id or new_run_id()
+    run_dir = results_root / run_id
     stop = threading.Event()
     previous = signal.signal(signal.SIGINT, _on_interrupt(stop))
 
     started_at = result.now_iso()
     t0 = time.monotonic()
-    git = result.git_state(root)
     echo = None if args.quiet else out
-    _say(out, f"project {config.project} · commit {(git['commit'] or '-')[:12]} · run {run_id}")
+    _say(out, f"project {config.project} · commit {(git.get('commit') or '-')[:12]} · run {run_id}")
     results: list[StepResult] = []
     try:
         for step in steps:
@@ -86,7 +190,7 @@ def _run(args: argparse.Namespace, config: Config, out: object) -> int:
                 results.append(StepResult(step.name, "SKIPPED", None, 0.0, "not run"))
                 continue
             _say(out, f"▶ {step.name}  ({' '.join(step.run)})")
-            res = run_step(step, root, run_dir / "steps" / f"{step.name}.log", echo=echo, stop=stop)  # type: ignore[arg-type]
+            res = run_step(step, root, run_dir / "steps" / f"{step.name}.log", echo=echo, stop=stop)
             results.append(res)
             _say(
                 out,
@@ -110,6 +214,7 @@ def _run(args: argparse.Namespace, config: Config, out: object) -> int:
         worker=args.worker,
         selected=only or None,
     )
+    data.update(extra or {})
     result.write(run_dir / "result.json", data)
 
     _say(out, "")
@@ -119,7 +224,7 @@ def _run(args: argparse.Namespace, config: Config, out: object) -> int:
     if git.get("dirty"):
         _say(out, "  note: the checkout has uncommitted changes; this result is not for one exact commit")
     _say(out, f"  result: {run_dir / 'result.json'}")
-    return verdict.exit_code(run_verdict)
+    return verdict.exit_code(run_verdict), data
 
 
 def _on_interrupt(stop: threading.Event):  # type: ignore[no-untyped-def]
@@ -137,8 +242,8 @@ def _counts(counts: dict[str, int]) -> str:
     return (" · " + ", ".join(f"{n} {k}" for k, n in counts.items())) if counts else ""
 
 
-def _say(out: object, text: str) -> None:
-    print(f"[testrunner] {text}" if text else "", file=out, flush=True)  # type: ignore[call-overload]
+def _say(out: IO[str], text: str) -> None:
+    print(f"[testrunner] {text}" if text else "", file=out, flush=True)
 
 
 if __name__ == "__main__":

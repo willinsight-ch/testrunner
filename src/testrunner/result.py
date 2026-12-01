@@ -31,9 +31,7 @@ def git_state(root: Path) -> dict[str, Any]:
 
     def git(*args: str) -> str | None:
         try:
-            out = subprocess.run(
-                ["git", *args], cwd=root, capture_output=True, text=True, check=True, timeout=30
-            )
+            out = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True, timeout=30)
         except (OSError, subprocess.SubprocessError):
             return None
         return out.stdout.strip()
@@ -93,3 +91,39 @@ def write(path: Path, data: dict[str, Any]) -> None:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(tmp, path)
+
+
+def refused(*, run_id: str, reason: str, started_at: str, worker: str, merge: dict[str, Any]) -> dict[str, Any]:
+    """Result of a run that could not start (merge conflict, branch moved, bad configuration)."""
+    return {
+        "schema": SCHEMA,
+        "project": None,
+        "run_id": run_id,
+        "verdict": "ERROR",
+        "reasons": [reason],
+        "commit": None,
+        "branch": None,
+        "dirty": None,
+        "scope": "full",
+        "selected_steps": None,
+        "steps": [],
+        "counts": {},
+        "started_at": started_at,
+        "finished_at": now_iso(),
+        "duration_s": 0.0,
+        "worker": worker,
+        "platform": f"{platform.system()} {platform.machine()}",
+        "python": platform.python_version(),
+        "tooling_version": __version__,
+        "merge": merge,
+    }
+
+
+def scrub(text: str, paths: dict[Path, str]) -> str:
+    """Replace known host paths (longest first) and the home folder with placeholders."""
+    pairs = {str(p): name for p, name in paths.items()}
+    pairs.setdefault(str(Path.home()), "<home>")
+    for raw in sorted(pairs, key=len, reverse=True):
+        for variant in {raw, raw.replace("\\", "/")}:
+            text = text.replace(variant, pairs[raw])
+    return text

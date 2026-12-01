@@ -18,9 +18,7 @@ def step(code: str, **kw) -> Step:  # type: ignore[no-untyped-def]
 def test_passing_step_logs_and_echoes(tmp_path: Path) -> None:
     echo = io.StringIO()
     log = tmp_path / "out" / "s.log"
-    res = run_step(
-        step("print('hello ü'); print('== 3 passed, 1 skipped in 0.1s ==')"), tmp_path, log, echo=echo
-    )
+    res = run_step(step("print('hello ü'); print('== 3 passed, 1 skipped in 0.1s ==')"), tmp_path, log, echo=echo)
     assert (res.verdict, res.exit_code, res.reason) == ("PASSED", 0, None)
     assert res.counts == {"passed": 3, "skipped": 1}
     assert "hello ü" in log.read_text(encoding="utf-8")
@@ -45,10 +43,7 @@ def test_missing_folder_is_error(tmp_path: Path) -> None:
 
 def test_cwd_and_env_are_applied(tmp_path: Path) -> None:
     (tmp_path / "sub").mkdir()
-    code = (
-        "import os, sys;"
-        "sys.exit(0 if os.path.basename(os.getcwd()) == 'sub' and os.environ['X'] == '1' else 1)"
-    )
+    code = "import os, sys;sys.exit(0 if os.path.basename(os.getcwd()) == 'sub' and os.environ['X'] == '1' else 1)"
     assert run_step(step(code, cwd="sub", env={"X": "1"}), tmp_path, tmp_path / "l").verdict == "PASSED"
 
 

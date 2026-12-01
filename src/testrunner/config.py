@@ -118,9 +118,7 @@ def _step(index: int, raw: Any) -> Step:
         raise ConfigError(f"{where}: timeout_min must be a whole number from 1 to {MAX_TIMEOUT_MIN}")
 
     env = raw.get("env", {})
-    if not isinstance(env, dict) or not all(
-        isinstance(k, str) and isinstance(v, str) for k, v in env.items()
-    ):
+    if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
         raise ConfigError(f"{where}: env must be a table of text values")
 
     return Step(name=name, run=tuple(run), cwd=cwd, timeout_min=timeout, env=dict(env))
