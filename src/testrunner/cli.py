@@ -13,15 +13,17 @@ from __future__ import annotations
 import argparse
 import secrets
 import signal
+import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType
 from typing import IO, Any
 
-from . import __version__, merge, result, verdict
+from . import __version__, github, merge, result, verdict
 from .config import CONFIG_NAME, Config, ConfigError, load
 from .execute import StepResult, console, run_step
 
@@ -42,18 +44,24 @@ def main(argv: list[str] | None = None) -> int:
 
     p_merge = sub.add_parser("merge", help="test «base + branch» in a separate worktree, never pushed")
     _run_options(p_merge)
+    _merge_options(p_merge)
     p_merge.add_argument("--branch", required=True, help="the branch to test (as on the remote)")
     p_merge.add_argument("--base", default="main", help="the branch to merge into (default: main)")
-    p_merge.add_argument("--remote", default="origin")
     p_merge.add_argument("--expect-head", help="refuse if the branch is not at this commit (full id)")
-    p_merge.add_argument("--workdir", type=Path, help="where the worktree goes (default: system temp folder)")
-    p_merge.add_argument("--no-fetch", action="store_true", help="use the remote refs as they are locally")
-    p_merge.add_argument("--keep", action="store_true", help="keep the worktree after the run (for debugging)")
+
+    p_pr = sub.add_parser("pr", help="test a pull request («base + branch») and report on GitHub")
+    _run_options(p_pr)
+    _merge_options(p_pr)
+    p_pr.add_argument("number", type=int, help="pull request number")
+    p_pr.add_argument("--repo", help="owner/name (default: from the git remote)")
+    p_pr.add_argument("--no-report", action="store_true", help="do not set the check mark or comment")
 
     args = parser.parse_args(argv)
     out = console()
     if args.command == "merge":
-        return _merge(args, out)
+        return _merge(args, out)[0]
+    if args.command == "pr":
+        return _pr(args, out)
 
     try:
         config = load(args.config or args.project / CONFIG_NAME)
@@ -79,6 +87,13 @@ def _run_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--quiet", action="store_true", help="do not echo the step output, only the summary")
 
 
+def _merge_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--remote", default="origin")
+    p.add_argument("--workdir", type=Path, help="where the worktree goes (default: system temp folder)")
+    p.add_argument("--no-fetch", action="store_true", help="use the remote refs as they are locally")
+    p.add_argument("--keep", action="store_true", help="keep the worktree after the run (for debugging)")
+
+
 def _results_dir(args: argparse.Namespace, root: Path) -> Path:
     return (args.results or root / ".testrunner" / "runs").resolve()
 
@@ -87,7 +102,7 @@ def new_run_id() -> str:
     return datetime.now(UTC).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
 
 
-def _merge(args: argparse.Namespace, out: IO[str]) -> int:
+def _merge(args: argparse.Namespace, out: IO[str]) -> tuple[int, dict[str, Any]]:
     root: Path = args.project.resolve()
     results_root = _results_dir(args, root)
     run_id = new_run_id()
@@ -116,7 +131,7 @@ def _merge(args: argparse.Namespace, out: IO[str]) -> int:
         result.write(results_root / run_id / "result.json", data)
         _say(out, f"✘ ERROR · {reason}")
         _say(out, f"  result: {results_root / run_id / 'result.json'}")
-        return verdict.exit_code("ERROR")
+        return verdict.exit_code("ERROR"), data
 
     try:
         _say(
@@ -135,9 +150,9 @@ def _merge(args: argparse.Namespace, out: IO[str]) -> int:
             )
             result.write(results_root / run_id / "result.json", data)
             _say(out, f"✘ ERROR · configuration error: {exc}")
-            return EXIT_CONFIG
+            return EXIT_CONFIG, data
         git = {"commit": merged.merged_commit, "branch": f"{args.base}+{args.branch}", "dirty": False}
-        code, _ = run_suite(
+        return run_suite(
             config,
             merged.path,
             results_root,
@@ -147,12 +162,60 @@ def _merge(args: argparse.Namespace, out: IO[str]) -> int:
             run_id=run_id,
             extra={"merge": merged.as_dict()},
         )
-        return code
     finally:
         if args.keep:
             _say(out, f"  worktree kept: {merged.path}")
         else:
             merge.cleanup(root, merged.path)
+
+
+def _pr(args: argparse.Namespace, out: IO[str]) -> int:
+    root: Path = args.project.resolve()
+    try:
+        if args.repo:
+            owner, _, name = args.repo.partition("/")
+        else:
+            url = subprocess.run(
+                ["git", "remote", "get-url", args.remote], cwd=root, capture_output=True, text=True, check=False
+            ).stdout
+            owner, name = github.repo_from_remote(url)
+        gh = github.GitHub(owner, name, github.http_transport(github.token()))
+        pr = gh.pull(args.number)
+    except (github.GitHubError, OSError) as exc:
+        print(f"[testrunner] {exc}", file=sys.stderr)
+        return 2
+    if pr.state != "open":
+        print(f"[testrunner] pull request #{pr.number} is {pr.state}, not tested", file=sys.stderr)
+        return 2
+    if pr.from_fork:
+        print(f"[testrunner] pull request #{pr.number} comes from a fork: not tested (untrusted code)", file=sys.stderr)
+        return 2
+
+    _say(out, f"pull request #{pr.number} {owner}/{name}: {pr.head_ref} -> {pr.base_ref} @ {pr.head_sha[:12]}")
+    report = not args.no_report
+    if report:
+        _try(out, lambda: gh.set_status(pr.head_sha, "pending", f"running on {args.worker}"))
+    args.branch, args.base, args.expect_head = pr.head_ref, pr.base_ref, pr.head_sha
+    code, data = _merge(args, out)
+    if data:
+        data["pull_request"] = {"repo": f"{owner}/{name}", "number": pr.number, "head_sha": pr.head_sha}
+        result.write(_results_dir(args, root) / data["run_id"] / "result.json", data)
+    if report:
+        state, description = github.status_for(data or {"verdict": "ERROR", "worker": args.worker})
+        ok = _try(out, lambda: gh.set_status(pr.head_sha, state, description))
+        ok = _try(out, lambda: gh.upsert_comment(pr.number, github.comment_for(data))) and ok if data else ok
+        if ok:
+            _say(out, f"reported on GitHub: {state} · {description}")
+    return code
+
+
+def _try(out: IO[str], action: Callable[[], object]) -> bool:
+    try:
+        action()
+    except github.GitHubError as exc:
+        _say(out, f"warning: could not report to GitHub: {exc}")
+        return False
+    return True
 
 
 def run_suite(

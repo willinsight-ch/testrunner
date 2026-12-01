@@ -10,7 +10,7 @@ Geplant (ein PR pro Schritt):
 |---|---|---|
 | 1 | Werkzeug liest `testrunner.toml`, führt die Schritte aus, schreibt `result.json` | PR #1 |
 | 2 | «main + Branch» in einem Zwischenordner zusammenlegen | PR #2 |
-| 3 | Haken und PR-Kommentar über die GitHub-API | offen |
+| 3 | Haken und PR-Kommentar über die GitHub-API | PR #3 |
 | 4 | multichannel-lab anschliessen + PowerShell-Anleitung | offen |
 | 5 | Terraform-Modul für Google Cloud Build (nur Code) | offen |
 | 9 | Arbeiter im Heimnetz: `ssh` über privaten Tunnel (z. B. Tailscale) und Docker-Container (Linux-Laptop, NAS) | offen |
@@ -84,6 +84,23 @@ zusammen, testet dort mit der `testrunner.toml` aus dem zusammengelegten Stand u
 Ein Merge-Konflikt ergibt `ERROR` mit dem Grund, ohne Testlauf. Mit `--expect-head <Commit>` verweigert er
 den Lauf, falls der Branch inzwischen weitergerückt ist. Der Checkout braucht die volle Git-Historie (kein
 `--depth`-Klon).
+
+Einen Pull Request testen und das Ergebnis direkt im PR melden:
+
+```powershell
+cd F:\GIT_REPOS\willinsight\multichannel-lab
+testrunner pr 281
+```
+
+Der Runner liest den PR bei GitHub (Branch, Ziel-Branch, exakter Commit), setzt sofort den Haken
+«testrunner: running on <Arbeiter>» (gelb), testet «Ziel + Branch» wie oben und setzt am Ende grün oder rot.
+Dazu schreibt er **einen** Kommentar mit der Tabelle der Schritte; bei jedem weiteren Lauf wird dieser Kommentar
+aktualisiert statt neu geschrieben. Geschlossene PRs und PRs aus fremden Forks testet er nicht.
+`--no-report` testet ohne Meldung.
+
+Anmeldung bei GitHub ohne Token kopieren: einmal pro Rechner `gh auth login` (Bestätigung im Browser). Der
+Runner nimmt das Token von `gh`. Alternativ `GH_TOKEN` setzen (Rechte: Commit statuses write, Pull requests
+write, Contents read). Keine GitHub Actions, die Status-API ist auf jedem Plan gratis.
 
 Weitere Optionen: `--fail-fast` (nach dem ersten roten Schritt aufhören), `--quiet` (nur Zusammenfassung),
 `--results <Ordner>`, `--worker <Name>`, `--config <Datei>` (eine andere `testrunner.toml`, z. B. bevor das
