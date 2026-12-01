@@ -64,7 +64,7 @@ es stoppt Builds nicht von selbst.
 
 ## Offen bis zum ersten echten Lauf (PBI 6)
 
-- **Entscheid PO:** Das Repo `willinsight-ch/testrunner` ist privat. Cloud Build darf aber nur das getestete Repo lesen, nicht den Runner. Vorschlag: den Runner öffentlich machen (er enthält keine Geheimnisse und keine Kundendaten). Alternative: der Runner wird als Datei im Projekt-Repo mitgeliefert.
+- **Entschieden (PO 01.12.2026):** `willinsight-ch/testrunner` wird öffentlich, damit Cloud Build den Runner ohne Schlüssel installieren kann. Vor dem ersten Cloud-Lauf prüfen, dass das Repo öffentlich ist.
 
 - Prüfen, dass der Cloud-Build-Checkout den `.git`-Ordner behält und `origin` holen kann (`build-step.sh`).
 - Dauer und Kosten eines vollen multichannel-lab-Laufs messen; danach Maschinentyp festlegen.
