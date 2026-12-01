@@ -11,10 +11,14 @@ Geplant (ein PR pro Schritt):
 | 1 | Werkzeug liest `testrunner.toml`, führt die Schritte aus, schreibt `result.json` | PR #1 |
 | 2 | «main + Branch» in einem Zwischenordner zusammenlegen | PR #2 |
 | 3 | Haken und PR-Kommentar über die GitHub-API | PR #3 |
-| 4 | multichannel-lab anschliessen + PowerShell-Anleitung | offen |
-| 5 | Terraform-Modul für Google Cloud Build (nur Code) | offen |
+| 4 | multichannel-lab anschliessen + PowerShell-Anleitung | PR im multichannel-lab |
+| 5 | Terraform-Modul für Google Cloud Build (nur Code), siehe [`infra/gcp/`](infra/gcp/README.md) | PR #4 |
+| 6 | Erster Cloud-Lauf, Dauer und Kosten messen (nach Go des PO) | offen |
+| 7, 8 | Cloud-Kosten-Cockpit (Ops Console) | offen |
 | 9 | Arbeiter im Heimnetz: `ssh` über privaten Tunnel (z. B. Tailscale) und Docker-Container (Linux-Laptop, NAS) | offen |
 | 10 | Orchestrator `testrunner dispatch` + Arbeiter-Liste `workers.toml` (neuer Rechner/NAS = neuer Eintrag) | offen |
+| 11 | Cockpit-Seite «Testrunner»: wer testet was, Schritt, seit wann | offen |
+| 12 | Betrieb: Sicherheit, Aufräumen, Caches, Updates, wackelige Tests, Nachtlauf | offen |
 
 ## Bausteine
 
