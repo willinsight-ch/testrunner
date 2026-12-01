@@ -1,0 +1,15 @@
+# Beispiel: volle Testsuite von multichannel-lab (wird mit PBI 4 dort eingecheckt)
+[project]
+name = "multichannel-lab"
+
+[[steps]]
+name = "backend-ruff"
+cwd = "backend"
+run = ["uv", "run", "ruff", "check", "."]
+timeout_min = 5
+
+[[steps]]
+name = "backend-pytest"
+cwd = "backend"
+run = ["uv", "run", "pytest", "-q"]
+timeout_min = 30
