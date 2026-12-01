@@ -13,7 +13,7 @@ Den grünen oder roten Haken im PR setzt die GitHub-App «Google Cloud Build». 
 |---|---|
 | APIs Cloud Build, Budgets, Logging, IAM | nötig für die übrigen Teile |
 | Dienstkonto `testrunner-build` | darf nur Logs schreiben, **keine Schlüsseldatei** |
-| ein Cloud-Build-Trigger pro Repo | startet bei jedem PR auf `main` den Test |
+| ein Cloud-Build-Trigger pro Repo | testet einen PR auf `main`, standardmässig **nur auf Abruf**: Kommentar `/gcbrun` im PR (nach jedem neuen Push erneut) |
 | Budget mit Alarm bei 50, 90, 100 % | E-Mail an dich, Standard USD 5 pro Monat (Obergrenze 50 im Code) |
 
 Ein weiteres Projekt anschliessen = eine Zeile in `terraform.tfvars` unter `repos`, dann erneut `--apply`.
@@ -56,6 +56,11 @@ Der Terraform-Zustand liegt in der Cloud Shell unter `~/testrunner/infra/gcp/ter
 erhalten, nicht im Git).
 
 ## Kosten
+
+**Auf Abruf (Standard, PO 01.12.2026):** Bei vielen PRs pro Tag wäre «jeder Push startet einen Lauf» teuer
+(ein voller multichannel-lab-Lauf ca. 30-40 Minuten). Darum startet ein Lauf nur, wenn ein Owner oder
+Mitarbeiter `/gcbrun` in den PR schreibt, sinnvollerweise einmal direkt vor dem Merge. Wer jeden Push testen
+will, setzt pro Repo `mode = "push"`.
 
 Gerechnet wird pro Build-Minute. Cloud Build hat ein monatliches Gratis-Kontingent im Standard-Pool
 (`E2_MEDIUM`); **vor dem Einrichten auf der Google-Preisseite prüfen**, wie gross es aktuell ist. Grössere

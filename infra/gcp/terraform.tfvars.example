@@ -1,9 +1,10 @@
 project_id      = "willinsight-testrunner"
 billing_account = "XXXXXX-XXXXXX-XXXXXX"
-budget_usd      = 5
+budget_usd      = 20
 
 repos = [
   { name = "multichannel-lab", owner = "willinsight-ch", repo = "multichannel-lab" },
+  # mode = "push" would start a run on every push; default "on_demand" = only after a "/gcbrun" comment.
   # Another project = one more line, e.g.:
   # { name = "job-hub", owner = "williste2", repo = "JOB_HUB", machine = "E2_HIGHCPU_8" },
 ]

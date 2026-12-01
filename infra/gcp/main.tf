@@ -41,8 +41,10 @@ resource "google_cloudbuild_trigger" "pr" {
     owner = each.value.owner
     name  = each.value.repo
     pull_request {
+      # on_demand: a run starts only when an owner or collaborator comments "/gcbrun" on the PR
+      # (again after each new push). push: every push to the PR starts a run (costs add up fast).
       branch          = "^${each.value.base}$"
-      comment_control = "COMMENTS_ENABLED_FOR_EXTERNAL_CONTRIBUTORS_ONLY"
+      comment_control = each.value.mode == "push" ? "COMMENTS_ENABLED_FOR_EXTERNAL_CONTRIBUTORS_ONLY" : "COMMENTS_ENABLED"
     }
   }
 

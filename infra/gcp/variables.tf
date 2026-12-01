@@ -34,7 +34,8 @@ variable "repos" {
   description = <<-EOT
     The projects to test. Each needs a testrunner.toml in its root.
     name: short name, owner/repo on GitHub, base: target branch of the PRs,
-    machine: Cloud Build machine type (E2_MEDIUM = default pool), timeout_min: whole build.
+    machine: Cloud Build machine type (E2_MEDIUM = default pool), timeout_min: whole build,
+    mode: "on_demand" (run only after a "/gcbrun" comment on the PR, default) or "push" (every push).
   EOT
   type = list(object({
     name        = string
@@ -43,10 +44,15 @@ variable "repos" {
     base        = optional(string, "main")
     machine     = optional(string, "E2_MEDIUM")
     timeout_min = optional(number, 60)
+    mode        = optional(string, "on_demand")
   }))
   validation {
     condition     = alltrue([for r in var.repos : can(regex("^[a-z0-9-]{1,40}$", r.name))])
     error_message = "repos[].name: 1-40 lowercase letters, digits or '-'."
+  }
+  validation {
+    condition     = alltrue([for r in var.repos : contains(["on_demand", "push"], r.mode)])
+    error_message = "repos[].mode: \"on_demand\" or \"push\"."
   }
 }
 
