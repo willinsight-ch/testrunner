@@ -56,7 +56,7 @@ resource "google_cloudbuild_trigger" "pr" {
       id         = "testrunner"
       name       = var.build_image
       entrypoint = "bash"
-      args       = ["-c", file("${path.module}/build-step.sh")]
+      args       = ["-c", replace(file("${path.module}/build-step.sh"), "\r", "")] # CRLF-safe (Windows checkout)
       env = [
         "RUNNER_REF=${var.runner_ref}",
         "PROJECT_NAME=${each.key}",
