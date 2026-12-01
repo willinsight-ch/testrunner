@@ -160,5 +160,10 @@ def comment_for(data: dict[str, Any]) -> str:
         lines.append("")
     for r in data.get("reasons") or []:
         lines.append(f"- {r}")
+    fence = "`" * 3
+    for s in steps:
+        if s.get("excerpt"):
+            text = "\n".join(s["excerpt"]).replace(fence, "` ` `")
+            lines += ["", f"<details><summary>{s['name']}: what failed</summary>", "", fence, text, fence, "</details>"]
     lines += ["", f"_willinsight testrunner {data.get('tooling_version')} · no GitHub Actions used_"]
     return "\n".join(lines)

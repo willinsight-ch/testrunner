@@ -124,3 +124,16 @@ def github_sha(seed: Path) -> str:
     from tests.test_merge import git
 
     return git(seed, "rev-parse", "feature").strip()
+
+
+def test_comment_shows_failure_excerpt() -> None:
+    data = {
+        "verdict": "FAILED",
+        "steps": [
+            {"name": "a", "verdict": "FAILED", "duration_s": 1, "counts": {}, "excerpt": ["E   boom " + "`" * 3 + "x"]}
+        ],
+        "worker": "pc",
+    }
+    body = github.comment_for(data)
+    assert "<details><summary>a: what failed</summary>" in body
+    assert "E   boom ` ` `x" in body
