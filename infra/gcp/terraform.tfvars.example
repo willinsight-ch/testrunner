@@ -1,0 +1,9 @@
+project_id      = "willinsight-testrunner"
+billing_account = "XXXXXX-XXXXXX-XXXXXX"
+budget_usd      = 5
+
+repos = [
+  { name = "multichannel-lab", owner = "willinsight-ch", repo = "multichannel-lab" },
+  # Another project = one more line, e.g.:
+  # { name = "job-hub", owner = "williste2", repo = "JOB_HUB", machine = "E2_HIGHCPU_8" },
+]
