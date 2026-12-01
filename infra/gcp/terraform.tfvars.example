@@ -1,6 +1,7 @@
 project_id      = "willinsight-testrunner"
 billing_account = "XXXXXX-XXXXXX-XXXXXX"
-budget_usd      = 20
+budget_currency = "CHF" # currency of the billing account
+budget_amount   = 16    # ~ USD 20
 
 repos = [
   { name = "multichannel-lab", owner = "willinsight-ch", repo = "multichannel-lab" },

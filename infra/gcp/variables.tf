@@ -20,13 +20,23 @@ variable "billing_account" {
   type        = string
 }
 
-variable "budget_usd" {
-  description = "Monthly budget in USD; e-mail alerts at 50, 90 and 100 percent. Raising it needs an explicit change."
+variable "budget_currency" {
+  description = "Currency of the budget. Must be the currency of the billing account (Google rejects others with error 400)."
+  type        = string
+  default     = "CHF"
+  validation {
+    condition     = can(regex("^[A-Z]{3}$", var.budget_currency))
+    error_message = "budget_currency: three capital letters, e.g. CHF or USD."
+  }
+}
+
+variable "budget_amount" {
+  description = "Monthly budget in budget_currency; e-mail alerts at 50, 90 and 100 percent (an alarm, not a hard stop). Raising it above 50 needs an explicit change."
   type        = number
   default     = 5
   validation {
-    condition     = var.budget_usd > 0 && var.budget_usd <= 50
-    error_message = "budget_usd must be between 0 and 50 (raise this limit here on purpose if needed)."
+    condition     = var.budget_amount > 0 && var.budget_amount <= 50
+    error_message = "budget_amount must be between 0 and 50 (raise this limit here on purpose if needed)."
   }
 }
 

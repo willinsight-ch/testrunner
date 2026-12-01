@@ -14,7 +14,7 @@ Den grünen oder roten Haken im PR setzt die GitHub-App «Google Cloud Build». 
 | APIs Cloud Build, Budgets, Logging, IAM | nötig für die übrigen Teile |
 | Dienstkonto `testrunner-build` | darf nur Logs schreiben, **keine Schlüsseldatei** |
 | ein Cloud-Build-Trigger pro Repo | testet einen PR auf `main`, standardmässig **nur auf Abruf**: Kommentar `/gcbrun` im PR (nach jedem neuen Push erneut) |
-| Budget mit Alarm bei 50, 90, 100 % | E-Mail an dich, Standard USD 5 pro Monat (Obergrenze 50 im Code) |
+| Budget mit Alarm bei 50, 90, 100 % | E-Mail an dich, z. B. CHF 16 pro Monat (Obergrenze 50 im Code). Die Währung muss die des Rechnungskontos sein (`budget_currency`), sonst lehnt Google mit Fehler 400 ab |
 
 Ein weiteres Projekt anschliessen = eine Zeile in `terraform.tfvars` unter `repos`, dann erneut `--apply`.
 Das Projekt braucht nur eine `testrunner.toml` im Hauptordner.
@@ -44,7 +44,9 @@ angemeldet. Nichts auf Windows installieren, keine Keys austauschen.
    ```
 
    Unterwegs zeigt das Skript einmal einen Link, um die GitHub-App «Google Cloud Build» für die Repos
-   zuzulassen. Das ist ein Klick, kein Key.
+   zuzulassen. Das ist ein Klick, kein Key. Dabei nur die Repos verbinden, die getestet werden
+   (z. B. multichannel-lab, nicht testrunner selbst), und beim Schritt «Create a trigger» nur **Done**
+   klicken: den Trigger legt Terraform an.
 
 4. Wieder abbauen (Projekt bleibt, Trigger, Konto und Budget werden entfernt):
 
@@ -52,7 +54,8 @@ angemeldet. Nichts auf Windows installieren, keine Keys austauschen.
    bash ~/testrunner/infra/gcp/setup.sh willinsight-testrunner --destroy
    ```
 
-Der Terraform-Zustand liegt in der Cloud Shell unter `~/testrunner/infra/gcp/terraform.tfstate` (bleibt dort
+**Terraform-Zustand nicht löschen:** Ohne `terraform.tfstate` kann Terraform nichts mehr ändern oder abbauen.
+Eingerichtet am 01.12.2026 vom Windows-Laptop aus; der Zustand liegt dort (nicht im Git). Sonst liegt er in der Cloud Shell unter `~/testrunner/infra/gcp/terraform.tfstate` (bleibt dort
 erhalten, nicht im Git).
 
 ## Kosten
