@@ -8,8 +8,8 @@ Geplant (ein PR pro Schritt):
 
 | PBI | Inhalt | Stand |
 |---|---|---|
-| 1 | Werkzeug liest `testrunner.toml`, führt die Schritte aus, schreibt `result.json` | dieser PR |
-| 2 | «main + Branch» in einem Zwischenordner zusammenlegen | offen |
+| 1 | Werkzeug liest `testrunner.toml`, führt die Schritte aus, schreibt `result.json` | PR #1 |
+| 2 | «main + Branch» in einem Zwischenordner zusammenlegen | PR #2 |
 | 3 | Haken und PR-Kommentar über die GitHub-API | offen |
 | 4 | multichannel-lab anschliessen + PowerShell-Anleitung | offen |
 | 5 | Terraform-Modul für Google Cloud Build (nur Code) | offen |
@@ -72,8 +72,22 @@ cd F:\GIT_REPOS\willinsight\multichannel-lab
 testrunner run --only backend-pytest
 ```
 
+«main + Branch» testen, so wie es nach dem Merge aussähe (nichts wird gepusht, dein Checkout bleibt unverändert):
+
+```powershell
+cd F:\GIT_REPOS\willinsight\multichannel-lab
+testrunner merge --branch feat/28-outlook-konfig
+```
+
+Der Runner holt `main` und den Branch frisch von GitHub, legt sie in einem Zwischenordner im Temp-Ordner
+zusammen, testet dort mit der `testrunner.toml` aus dem zusammengelegten Stand und löscht den Ordner danach.
+Ein Merge-Konflikt ergibt `ERROR` mit dem Grund, ohne Testlauf. Mit `--expect-head <Commit>` verweigert er
+den Lauf, falls der Branch inzwischen weitergerückt ist. Der Checkout braucht die volle Git-Historie (kein
+`--depth`-Klon).
+
 Weitere Optionen: `--fail-fast` (nach dem ersten roten Schritt aufhören), `--quiet` (nur Zusammenfassung),
-`--results <Ordner>`, `--worker <Name>`.
+`--results <Ordner>`, `--worker <Name>`, `--config <Datei>` (eine andere `testrunner.toml`, z. B. bevor das
+Projekt eine eigene hat).
 
 ## Ergebnis
 
