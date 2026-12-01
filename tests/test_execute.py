@@ -80,3 +80,10 @@ def test_summary_counts_reads_the_last_summary_line() -> None:
         "errors": 3,
     }
     assert summary_counts(["nothing here\n"]) == {}
+
+
+def test_python_children_write_utf8(tmp_path: Path) -> None:
+    log = tmp_path / "l"
+    code = "import sys; sys.stdout.write('gültig\\n')"
+    assert run_step(step(code), tmp_path, log).verdict == "PASSED"
+    assert "gültig" in log.read_text(encoding="utf-8")
