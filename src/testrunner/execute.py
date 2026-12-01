@@ -53,6 +53,9 @@ def run_step(
     env = os.environ.copy()
     env.update(step.env)
     env.setdefault("PYTHONUNBUFFERED", "1")
+    # Python child processes write UTF-8 (Windows would use the console code page, e.g. cp1252)
+    env.setdefault("PYTHONUTF8", "1")
+    env.setdefault("PYTHONIOENCODING", "utf-8")
     exe = shutil.which(step.run[0], path=env.get("PATH"))
     if exe is None:
         return StepResult(step.name, "ERROR", None, 0.0, f"command '{step.run[0]}' not found")
