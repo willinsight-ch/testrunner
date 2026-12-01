@@ -253,7 +253,10 @@ def run_suite(
                 results.append(StepResult(step.name, "SKIPPED", None, 0.0, "not run"))
                 continue
             _say(out, f"▶ {step.name}  ({' '.join(step.run)})")
-            res = run_step(step, root, run_dir / "steps" / f"{step.name}.log", echo=echo, stop=stop)
+            log = run_dir / "steps" / f"{step.name}.log"
+            res = run_step(step, root, log, echo=echo, stop=stop)
+            if res.verdict not in ("PASSED", "SKIPPED"):
+                res.excerpt = result.excerpt(log, {root: "<checkout>", results_root: "<results>"})
             results.append(res)
             _say(
                 out,
