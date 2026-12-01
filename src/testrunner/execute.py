@@ -35,6 +35,7 @@ class StepResult:
     duration_s: float
     reason: str | None = None
     counts: dict[str, int] = field(default_factory=dict)
+    excerpt: list[str] = field(default_factory=list)
 
 
 def run_step(

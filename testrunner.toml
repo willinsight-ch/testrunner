@@ -1,0 +1,23 @@
+# The testrunner tests itself with itself.
+[project]
+name = "testrunner"
+
+[[steps]]
+name = "ruff"
+run = ["uv", "run", "ruff", "check", "."]
+timeout_min = 5
+
+[[steps]]
+name = "ruff-format"
+run = ["uv", "run", "ruff", "format", "--check", "."]
+timeout_min = 5
+
+[[steps]]
+name = "mypy"
+run = ["uv", "run", "mypy"]
+timeout_min = 10
+
+[[steps]]
+name = "pytest"
+run = ["uv", "run", "pytest", "-q"]
+timeout_min = 15

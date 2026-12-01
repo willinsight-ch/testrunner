@@ -55,3 +55,21 @@ def test_list(project, capsys) -> None:  # type: ignore[no-untyped-def]
     root = project([("a", "pass")])
     assert main(["list", "--project", str(root)]) == 0
     assert "a" in capsys.readouterr().out
+
+
+def test_red_step_gets_a_failure_excerpt(project) -> None:  # type: ignore[no-untyped-def]
+    code = (
+        "print('collecting'); print('FAILED tests/test_x.py::test_a - assert 1 == 2');"
+        "print('E   assert 1 == 2'); raise SystemExit(1)"
+    )
+    root = project([("a", code), ("b", "pass")])
+    main(["run", "--project", str(root), "--quiet"])
+    steps = only_run(root)["steps"]
+    assert steps[0]["excerpt"] == ["FAILED tests/test_x.py::test_a - assert 1 == 2", "E   assert 1 == 2"]
+    assert steps[1]["excerpt"] == []
+
+
+def test_excerpt_falls_back_to_the_last_lines(project) -> None:  # type: ignore[no-untyped-def]
+    root = project([("a", "print('just some output'); raise SystemExit(2)")])
+    main(["run", "--project", str(root), "--quiet"])
+    assert only_run(root)["steps"][0]["excerpt"] == ["just some output"]

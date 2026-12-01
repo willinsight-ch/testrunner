@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import subprocess
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -127,3 +128,39 @@ def scrub(text: str, paths: dict[Path, str]) -> str:
         for variant in {raw, raw.replace("\\", "/")}:
             text = text.replace(variant, pairs[raw])
     return text
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_FAILURE_LINE = re.compile(
+    r"^(FAILED|ERROR) "  # pytest summary
+    r"|^E {2,}"  # pytest assertion detail
+    r"|^\s*(FAIL|\u00d7|\u2718|\u2717)\s"  # vitest, node --test, Playwright marks
+    r"|^\s*\d+\) \["  # Playwright numbered failure
+    r"|^\s*not ok\b"  # node --test
+    r"|(Error|Exception):\s"  # any error message
+)
+EXCERPT_MAX_LINES = 40
+EXCERPT_TAIL_LINES = 15
+
+
+def excerpt(log_path: Path, paths: dict[Path, str]) -> list[str]:
+    """The lines of a red step's log that say what failed (scrubbed), for result.json and the PR comment.
+
+    Takes failure lines (pytest, vitest, node --test, Playwright, '...Error: ...'); if none match, the last lines.
+    """
+    try:
+        raw = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    lines = [_ANSI.sub("", line).rstrip() for line in raw[1:]]  # line 0 is the command
+    picked: list[str] = []
+    seen: set[str] = set()
+    for line in lines:
+        if _FAILURE_LINE.search(line) and line not in seen:
+            seen.add(line)
+            picked.append(line)
+            if len(picked) >= EXCERPT_MAX_LINES:
+                break
+    if not picked:
+        picked = [line for line in lines if line.strip()][-EXCERPT_TAIL_LINES:]
+    return [scrub(line[:200], paths) for line in picked]
