@@ -26,10 +26,15 @@ resource "google_project_iam_member" "build_logs" {
   member  = "serviceAccount:${google_service_account.build.email}"
 }
 
-# One trigger per project: every pull request to `base` is tested as «base + branch».
+locals {
+  build_step = replace(file("${path.module}/build-step.sh"), "\r", "") # CRLF-safe (Windows checkout)
+  repos      = { for r in var.repos : r.name => r }
+}
+
+# Trigger 1 per project: a pull request to `base` is tested as «base + branch».
 # The check mark on the PR comes from the Google Cloud Build GitHub App itself.
 resource "google_cloudbuild_trigger" "pr" {
-  for_each = { for r in var.repos : r.name => r }
+  for_each = local.repos
 
   name            = "testrunner-${each.key}"
   description     = "testrunner: ${each.value.owner}/${each.value.repo} pull requests (base + branch)"
@@ -56,10 +61,59 @@ resource "google_cloudbuild_trigger" "pr" {
       id         = "testrunner"
       name       = var.build_image
       entrypoint = "bash"
-      args       = ["-c", replace(file("${path.module}/build-step.sh"), "\r", "")] # CRLF-safe (Windows checkout)
+      args       = ["-c", local.build_step]
       env = [
         "RUNNER_REF=${var.runner_ref}",
         "PROJECT_NAME=${each.key}",
+        "BASE_BRANCH=$_BASE_BRANCH",
+        "HEAD_BRANCH=$_HEAD_BRANCH",
+      ]
+    }
+
+    options {
+      machine_type = each.value.machine == "E2_MEDIUM" ? null : each.value.machine
+      logging      = "CLOUD_LOGGING_ONLY"
+    }
+  }
+
+  depends_on = [google_project_service.api, google_project_iam_member.build_logs]
+}
+
+# Trigger 2 per project (on request, no comment needed): pushing a commit to a branch named
+# «<run_prefix><anything>» tests that commit as «base + commit». An agent starts a run with
+#   git push origin <pr-head-sha>:refs/heads/gcbrun/<name>
+# The check mark lands on that commit, so it shows on the PR whose head it is. Delete the branch afterwards.
+resource "google_cloudbuild_trigger" "run_branch" {
+  for_each = { for k, r in local.repos : k => r if r.run_prefix != "" }
+
+  name            = "testrunner-${each.key}-run"
+  description     = "testrunner: ${each.value.owner}/${each.value.repo} on request (push to ${each.value.run_prefix}*)"
+  location        = var.trigger_location
+  service_account = google_service_account.build.id
+  tags            = ["testrunner", each.key]
+
+  github {
+    owner = each.value.owner
+    name  = each.value.repo
+    push {
+      branch = "^${each.value.run_prefix}.+"
+    }
+  }
+
+  build {
+    timeout = "${each.value.timeout_min * 60}s"
+    tags    = ["testrunner", each.key]
+
+    step {
+      id         = "testrunner"
+      name       = var.build_image
+      entrypoint = "bash"
+      args       = ["-c", local.build_step]
+      env = [
+        "RUNNER_REF=${var.runner_ref}",
+        "PROJECT_NAME=${each.key}",
+        "BASE_BRANCH=${each.value.base}",
+        "HEAD_BRANCH=$BRANCH_NAME",
       ]
     }
 

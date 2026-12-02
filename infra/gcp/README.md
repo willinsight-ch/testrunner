@@ -62,7 +62,12 @@ erhalten, nicht im Git).
 
 **Auf Abruf (Standard, PO 01.12.2026):** Bei vielen PRs pro Tag wäre «jeder Push startet einen Lauf» teuer
 (ein voller multichannel-lab-Lauf ca. 30-40 Minuten). Darum startet ein Lauf nur, wenn ein Owner oder
-Mitarbeiter `/gcbrun` in den PR schreibt, sinnvollerweise einmal direkt vor dem Merge. Wer jeden Push testen
+Mitarbeiter `/gcbrun` in den PR schreibt, sinnvollerweise einmal direkt vor dem Merge.
+
+**Ohne Kommentar (für Agenten):** Ein zweiter Trigger pro Repo startet einen Lauf, wenn ein Commit auf einen
+Branch mit dem Präfix `gcbrun/` gepusht wird: `git push origin <PR-Head-SHA>:refs/heads/gcbrun/<name>`. Der Haken
+landet auf diesem Commit und erscheint deshalb im PR. Danach den Branch `gcbrun/<name>` wieder löschen.
+(Hintergrund: Kommentare aus Claude-Cloud-Sitzungen werden von einem Filter verändert, `/gcbrun` kommt dort nicht an.) Wer jeden Push testen
 will, setzt pro Repo `mode = "push"`.
 
 Gerechnet wird pro Build-Minute. Cloud Build hat ein monatliches Gratis-Kontingent im Standard-Pool

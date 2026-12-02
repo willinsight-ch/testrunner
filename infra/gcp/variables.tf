@@ -45,7 +45,8 @@ variable "repos" {
     The projects to test. Each needs a testrunner.toml in its root.
     name: short name, owner/repo on GitHub, base: target branch of the PRs,
     machine: Cloud Build machine type (E2_MEDIUM = default pool), timeout_min: whole build,
-    mode: "on_demand" (run only after a "/gcbrun" comment on the PR, default) or "push" (every push).
+    mode: "on_demand" (run only after a "/gcbrun" comment on the PR, default) or "push" (every push),
+    run_prefix: pushing a commit to a branch with this prefix starts a run without a comment ("" = off).
   EOT
   type = list(object({
     name        = string
@@ -55,6 +56,7 @@ variable "repos" {
     machine     = optional(string, "E2_MEDIUM")
     timeout_min = optional(number, 60)
     mode        = optional(string, "on_demand")
+    run_prefix  = optional(string, "gcbrun/")
   }))
   validation {
     condition     = alltrue([for r in var.repos : can(regex("^[a-z0-9-]{1,40}$", r.name))])

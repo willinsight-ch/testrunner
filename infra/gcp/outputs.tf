@@ -1,6 +1,11 @@
 output "triggers" {
-  description = "Cloud Build triggers, one per project"
-  value       = { for k, t in google_cloudbuild_trigger.pr : k => t.trigger_id }
+  description = "Cloud Build triggers per project (pull request, and run on push to run_prefix)"
+  value = {
+    for k, t in google_cloudbuild_trigger.pr : k => {
+      pr  = t.trigger_id
+      run = try(google_cloudbuild_trigger.run_branch[k].trigger_id, null)
+    }
+  }
 }
 
 output "build_service_account" {
