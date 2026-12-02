@@ -1,6 +1,6 @@
 """The result file ``result.json`` (schema ``willinsight-testrunner-result/1``).
 
-Same idea as the JOB_HUB runner: one file per run, the verdict plus enough evidence to judge it,
+One file per run, the verdict plus enough evidence to judge it,
 and no host paths, user names or environment values in it. Every worker (Windows PC, a machine
 at home, Google Cloud) writes the same schema; the fields never name the machine's folders.
 """

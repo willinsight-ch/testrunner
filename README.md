@@ -1,158 +1,115 @@
 # testrunner
 
-Generischer Testrunner für willinsight-Projekte. Er führt die volle Testsuite eines Projekts aus und
-schreibt das Ergebnis in eine Datei `result.json`. Später meldet er es auch als Haken im Pull Request.
-**Keine GitHub Actions nötig.**
+A small, generic test runner for repositories that do **not** use GitHub Actions.
 
-Geplant (ein PR pro Schritt):
+It runs a project's full test suite as described in a `testrunner.toml`, tests a pull request as it would look
+after the merge (`base + branch`), writes a machine-readable `result.json`, and reports the verdict back to the
+pull request as a commit status and a single, updated comment. It runs the same way on Windows, Linux and in
+Google Cloud Build.
 
-| PBI | Inhalt | Stand |
-|---|---|---|
-| 1 | Werkzeug liest `testrunner.toml`, führt die Schritte aus, schreibt `result.json` | PR #1 |
-| 2 | «main + Branch» in einem Zwischenordner zusammenlegen | PR #2 |
-| 3 | Haken und PR-Kommentar über die GitHub-API | PR #3 |
-| 4 | multichannel-lab anschliessen + PowerShell-Anleitung | PR im multichannel-lab |
-| 5 | Terraform-Modul für Google Cloud Build (nur Code), siehe [`infra/gcp/`](infra/gcp/README.md) | PR #4 |
-| 6 | Erster Cloud-Lauf, Dauer und Kosten messen (nach Go des PO) | offen |
-| 7, 8 | Cloud-Kosten-Cockpit (Ops Console) | offen |
-| 9 | Arbeiter im Heimnetz: `ssh` über privaten Tunnel (z. B. Tailscale) und Docker-Container (Linux-Laptop, NAS) | offen |
-| 10 | Orchestrator `testrunner dispatch` + Arbeiter-Liste `workers.toml` (neuer Rechner/NAS = neuer Eintrag) | offen |
-| 11 | Cockpit-Seite «Testrunner»: wer testet was, Schritt, seit wann | offen |
-| 12 | Betrieb: Sicherheit, Aufräumen, Caches, Updates, wackelige Tests, Nachtlauf | offen |
+- **No GitHub Actions.** Results go through the GitHub status and comments API.
+- **No shell in the config.** Each step is a list of words, so it behaves the same on Windows and Linux.
+- **Strict config.** Unknown keys are errors, so a typo never silently drops a setting.
+- **No secrets in results.** `result.json` contains no host paths, user names or environment values.
+- **No dependencies.** Python standard library only (Python 3.11+).
 
-## Bausteine
+## Install
 
-| Baustein | Aufgabe |
-|---|---|
-| Runner (`testrunner run`) | führt die Schritte in einem Ordner aus; weiss nicht, wo er läuft |
-| Arbeiter (`local`, `ssh`, `cloudbuild`, …) | gleiche Schnittstelle; ein neuer Arbeiter = ein kleiner Adapter |
-| Arbeiter-Liste `workers.toml` | Name, Art, Adresse, Priorität, CPUs/RAM; neuer Rechner = neuer Eintrag |
-| Orchestrator (`testrunner dispatch`) | findet PRs ohne Haken, wählt den ersten freien Arbeiter, meldet «läuft» und das Urteil im PR |
-
-## So funktioniert es
-
-Jedes Projekt legt im Hauptordner eine Datei `testrunner.toml` an. Darin steht pro Schritt ein Befehl,
-als Liste von Wörtern (ohne Shell), damit er unter Windows und Linux gleich läuft:
-
-```toml
-[project]
-name = "multichannel-lab"
-
-[[steps]]
-name = "backend-pytest"   # Buchstaben, Ziffern, . _ -
-cwd = "backend"           # Ordner relativ zum Projekt (Standard ".")
-run = ["uv", "run", "pytest", "-q"]
-timeout_min = 30          # danach wird der Schritt gestoppt (Standard 30, höchstens 600)
-env = { CI = "1" }        # optional, nur Textwerte
-```
-
-Unbekannte Schlüssel sind ein Fehler, damit ein Tippfehler nie still eine Einstellung verschluckt.
-Ein vollständiges Beispiel liegt in [`examples/testrunner.toml`](examples/testrunner.toml).
-
-## Starten (Windows PowerShell)
-
-Einmal das Werkzeug installieren:
-
-```powershell
+```bash
 uv tool install git+https://github.com/willinsight-ch/testrunner
 ```
 
-Dann im Projektordner:
+## Configure a project
 
-```powershell
-cd F:\GIT_REPOS\willinsight\multichannel-lab
-testrunner list
+Add a `testrunner.toml` to the root of the repository under test:
+
+```toml
+[project]
+name = "my-project"
+
+[[steps]]
+name = "backend-pytest"   # letters, digits, . _ -
+cwd = "backend"           # folder relative to the project root (default ".")
+run = ["uv", "run", "pytest", "-q"]
+timeout_min = 30          # the step is stopped after this (default 30, max 600)
+env = { CI = "1" }        # optional, string values only
 ```
 
-```powershell
-cd F:\GIT_REPOS\willinsight\multichannel-lab
-testrunner run
-```
+A fuller example is in [`examples/testrunner.toml`](examples/testrunner.toml).
 
-Nur einzelne Schritte erneut laufen lassen (zum Beispiel nach einem Fix):
+## Use
 
-```powershell
-cd F:\GIT_REPOS\willinsight\multichannel-lab
-testrunner run --only backend-pytest
-```
+Run from the root of the project under test.
 
-«main + Branch» testen, so wie es nach dem Merge aussähe (nichts wird gepusht, dein Checkout bleibt unverändert):
-
-```powershell
-cd F:\GIT_REPOS\willinsight\multichannel-lab
-testrunner merge --branch feat/28-outlook-konfig
-```
-
-Der Runner holt `main` und den Branch frisch von GitHub, legt sie in einem Zwischenordner im Temp-Ordner
-zusammen, testet dort mit der `testrunner.toml` aus dem zusammengelegten Stand und löscht den Ordner danach.
-Ein Merge-Konflikt ergibt `ERROR` mit dem Grund, ohne Testlauf. Mit `--expect-head <Commit>` verweigert er
-den Lauf, falls der Branch inzwischen weitergerückt ist. Der Checkout braucht die volle Git-Historie (kein
-`--depth`-Klon).
-
-Einen Pull Request testen und das Ergebnis direkt im PR melden:
-
-```powershell
-cd F:\GIT_REPOS\willinsight\multichannel-lab
-testrunner pr 281
-```
-
-Der Runner liest den PR bei GitHub (Branch, Ziel-Branch, exakter Commit), setzt sofort den Haken
-«testrunner: running on <Arbeiter>» (gelb), testet «Ziel + Branch» wie oben und setzt am Ende grün oder rot.
-Dazu schreibt er **einen** Kommentar mit der Tabelle der Schritte; bei jedem weiteren Lauf wird dieser Kommentar
-aktualisiert statt neu geschrieben. Geschlossene PRs und PRs aus fremden Forks testet er nicht.
-`--no-report` testet ohne Meldung.
-
-Anmeldung bei GitHub ohne Token kopieren: einmal pro Rechner `gh auth login` (Bestätigung im Browser). Der
-Runner nimmt das Token von `gh`. Alternativ `GH_TOKEN` setzen (Rechte: Commit statuses write, Pull requests
-write, Contents read). Keine GitHub Actions, die Status-API ist auf jedem Plan gratis.
-
-Weitere Optionen: `--fail-fast` (nach dem ersten roten Schritt aufhören), `--quiet` (nur Zusammenfassung),
-`--results <Ordner>`, `--worker <Name>`, `--config <Datei>` (eine andere `testrunner.toml`, z. B. bevor das
-Projekt eine eigene hat).
-
-## Ergebnis
-
-Jeder Lauf schreibt nach `.testrunner/runs/<run_id>/` (diesen Ordner in `.gitignore` aufnehmen):
-
-* `result.json` – Schema `willinsight-testrunner-result/1`: Urteil, Gründe, Commit, Schritte mit Dauer
-  und Testzahlen, Arbeiter, Plattform. Ohne Pfade, Benutzernamen oder Umgebungswerte.
-* `steps/<name>.log` – die volle Ausgabe jedes Schritts.
-
-Urteile (wie beim JOB-HUB-Runner, nur `PASSED` ist grün):
-
-| Urteil | Bedeutung |
+| Command | What it does |
 |---|---|
-| `PASSED` | Befehl mit Exit-Code 0 beendet |
-| `FAILED` | anderer Exit-Code (Tests rot, Lint-Befunde) |
-| `TIMEOUT` | `timeout_min` überschritten, Schritt samt Unterprozessen gestoppt |
-| `ERROR` | Schritt konnte nicht starten (Befehl oder Ordner fehlt) |
-| `SKIPPED` | wegen `--fail-fast` nicht gelaufen |
-| `ABORTED` | mit Ctrl+C abgebrochen |
+| `testrunner list` | shows the configured steps |
+| `testrunner run` | runs all steps on the current checkout |
+| `testrunner run --only a,b` | runs only the named steps (e.g. after a fix) |
+| `testrunner merge --branch <name>` | tests `base + branch` in a temporary folder; nothing is pushed, your checkout is untouched |
+| `testrunner pr <number>` | tests a pull request as `base + branch` and reports to the PR |
 
-Das Gesamturteil ist das schlechteste Schritt-Urteil. Ein übersprungener Schritt macht einen Lauf nie grün.
-Exit-Code des Befehls: 0 grün, 1 rot, 2 sonst, 3 Konfigurationsfehler.
+`merge` fetches the base and the branch, merges them in a temporary folder, runs the `testrunner.toml` of the
+merged state there and removes the folder afterwards. A merge conflict gives `ERROR` with the reason and no test
+run. `--expect-head <sha>` refuses to run if the branch has moved on. The checkout needs full history
+(no `--depth` clone).
 
-Die Testzahlen (`912 passed`) liest der Runner aus der letzten Zusammenfassungszeile von pytest, vitest
-oder Playwright. Sie sind nur Information, das Urteil kommt immer vom Exit-Code.
+`pr` reads the pull request from GitHub (branch, base, exact head commit), immediately sets a pending status
+`testrunner: running on <worker>`, tests `base + branch` and then sets success or failure. It writes **one**
+comment with a table of the steps and updates that comment on every later run. Closed pull requests and pull
+requests from forks are not tested. `--no-report` tests without reporting.
 
-## Herkunft
+Other options: `--fail-fast`, `--quiet`, `--results <dir>`, `--worker <name>`, `--config <file>`.
 
-Ideen (Ergebnisformat, Urteilsregeln, keine Pfade im Ergebnis) aus `williste2/JOB_HUB_TEST_RUNNER`.
-Code neu und schlank, ohne JOB_HUB-Abhängigkeiten.
+### GitHub authentication
 
-## Checks dieses Repos (lokal, keine Actions)
+No token copying: run `gh auth login` once per machine and the runner uses the token from `gh`. Alternatively
+set `GH_TOKEN` (permissions: commit statuses write, pull requests write, contents read).
 
-```powershell
-cd F:\GIT_REPOS\willinsight\testrunner
+## Results
+
+Every run writes to `.testrunner/runs/<run_id>/` (add `.testrunner/` to `.gitignore`):
+
+- `result.json`: schema `willinsight-testrunner-result/1`, with verdict, reasons, commit, steps with duration and
+  test counts, worker and platform.
+- `steps/<name>.log`: the full output of each step.
+
+| Verdict | Meaning |
+|---|---|
+| `PASSED` | command exited with code 0 |
+| `FAILED` | any other exit code (failing tests, lint findings) |
+| `TIMEOUT` | `timeout_min` exceeded; the step and its child processes were stopped |
+| `ERROR` | the step could not start (missing command or folder) |
+| `SKIPPED` | not run because of `--fail-fast` |
+| `ABORTED` | interrupted with Ctrl+C |
+
+The overall verdict is the worst step verdict. Only `PASSED` is green, and a skipped step never makes a run
+green. Exit code: 0 green, 1 red, 2 other, 3 configuration error.
+
+Test counts (`912 passed`) are read from the last summary line of pytest, vitest or Playwright. They are
+information only; the verdict always comes from the exit code.
+
+## Workers
+
+The runner does not know where it runs. The same command works on a developer machine, on a machine at home
+or in the cloud:
+
+| Worker | How |
+|---|---|
+| local machine | `testrunner pr <number>` |
+| Google Cloud Build | Terraform module in [`infra/gcp/`](infra/gcp/README.md); runs on request on a pushed (merge) commit, the check mark comes from the Google Cloud Build GitHub App |
+
+Planned: remote workers over SSH, a worker list (`workers.toml`) and a dispatcher that picks the first free
+worker for pull requests without a result.
+
+## Development
+
+```bash
 uv run pytest -q
-```
-
-```powershell
-cd F:\GIT_REPOS\willinsight\testrunner
 uv run ruff check .
-```
-
-```powershell
-cd F:\GIT_REPOS\willinsight\testrunner
 uv run mypy
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE).

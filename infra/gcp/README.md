@@ -1,71 +1,111 @@
-# testrunner in Google Cloud (Terraform)
+# testrunner on Google Cloud Build (Terraform)
 
-Richtet in einem eigenen Google-Cloud-Projekt alles ein, damit **jeder Pull Request** der eingetragenen Repos
-automatisch in Google Cloud Build als «main + Branch» getestet wird, auch wenn kein Rechner zuhause läuft.
-Den grünen oder roten Haken im PR setzt die GitHub-App «Google Cloud Build». **Keine GitHub Actions.**
+Sets up a Google Cloud project so that commits of the listed repositories are tested in Google Cloud Build,
+with no machine of your own running. The check mark on the pull request comes from the
+Google Cloud Build GitHub App. No GitHub Actions, no key files.
 
-> Stand: nur Code. Eingerichtet wird erst nach dem Go des PO (`--apply`). `bash setup.sh <projekt>` ohne
-> Option ändert nichts, es zeigt nur, was angelegt würde.
+## What gets created
 
-## Was angelegt wird
-
-| Teil | Wozu |
+| Resource | Purpose |
 |---|---|
-| APIs Cloud Build, Budgets, Logging, IAM | nötig für die übrigen Teile |
-| Dienstkonto `testrunner-build` | darf nur Logs schreiben, **keine Schlüsseldatei** |
-| ein Cloud-Build-Trigger pro Repo | startet bei jedem PR auf `main` den Test |
-| Budget mit Alarm bei 50, 90, 100 % | E-Mail an dich, Standard USD 5 pro Monat (Obergrenze 50 im Code) |
+| APIs: Cloud Build, Billing Budgets, Logging, IAM | needed by the rest |
+| Service account `testrunner-build` | builds run as this account; it may only write logs, no key file |
+| Trigger `testrunner-<name>` per repository | tests the head commit of a pull request to `base` (see *When a run starts*) |
+| Trigger `testrunner-<name>-run` per repository | tests a commit pushed to a branch `gcbrun/<anything>` |
+| Monthly budget with alerts at 50, 90 and 100 % | e-mail alert only; it does **not** stop builds |
 
-Ein weiteres Projekt anschliessen = eine Zeile in `terraform.tfvars` unter `repos`, dann erneut `--apply`.
-Das Projekt braucht nur eine `testrunner.toml` im Hauptordner.
+Adding a repository is one more entry under `repos` in `terraform.tfvars`. The repository only needs a
+`testrunner.toml` in its root.
 
-## Einrichten (Google Cloud Shell im Browser)
+## When a run starts
 
-Cloud Shell: <https://shell.cloud.google.com>. Dort sind `gcloud` und `terraform` schon installiert und du bist
-angemeldet. Nichts auf Windows installieren, keine Keys austauschen.
+Runs cost build minutes, so by default nothing runs on every push.
 
-1. Repo holen (einmal):
+Cloud Build tests the commit it checked out **as it is**. Build steps get no GitHub credentials (only Cloud
+Build's own checkout has them), so the cloud cannot fetch the base branch and merge by itself. To test a pull
+request the way it would look after the merge (`base + branch`), push a merge commit to a run branch:
+
+```bash
+git fetch origin main <branch>
+git switch --detach origin/<branch>
+git merge --no-edit origin/main
+git push origin HEAD:refs/heads/gcbrun/pr-<number>
+```
+
+The result is reported on that merge commit (read it with the GitHub checks API, e.g.
+`repos/<owner>/<repo>/commits/<sha>/check-runs`). Delete the run branch afterwards. Set `run_prefix = ""` to turn
+this trigger off.
+
+Two more ways, both test the pull request's head commit only (without `main`):
+
+- **Comment:** an owner or collaborator comments `/gcbrun` on the pull request (again after each new push).
+- **Every push:** set `mode = "push"` for the repository. Costs add up quickly on busy repositories.
+
+## Set up
+
+The easiest place is Google Cloud Shell (<https://shell.cloud.google.com>): `gcloud` and `terraform` are
+installed and you are already logged in. Any machine with both tools works too.
+
+1. Get the code:
 
    ```bash
-   gh auth login || true
    git clone https://github.com/willinsight-ch/testrunner.git ~/testrunner
    ```
 
-2. Anschauen, was passieren würde (ändert nichts):
+2. See what would be created (changes nothing):
 
    ```bash
-   bash ~/testrunner/infra/gcp/setup.sh willinsight-testrunner
+   bash ~/testrunner/infra/gcp/setup.sh <project-id>
    ```
 
-3. Einrichten (erst nach Go; fragt vor jeder Änderung «yes»):
+3. Create it (asks for `yes` before any change):
 
    ```bash
-   bash ~/testrunner/infra/gcp/setup.sh willinsight-testrunner --apply
+   bash ~/testrunner/infra/gcp/setup.sh <project-id> --apply
    ```
 
-   Unterwegs zeigt das Skript einmal einen Link, um die GitHub-App «Google Cloud Build» für die Repos
-   zuzulassen. Das ist ein Klick, kein Key.
+   On the way the script shows a link to connect the repositories through the Google Cloud Build GitHub App.
+   Connect only the repositories you want to test. At the step *Create a trigger*, click **Done**: Terraform
+   creates the triggers.
 
-4. Wieder abbauen (Projekt bleibt, Trigger, Konto und Budget werden entfernt):
+4. Remove it again (the project stays; triggers, service account and budget are removed):
 
    ```bash
-   bash ~/testrunner/infra/gcp/setup.sh willinsight-testrunner --destroy
+   bash ~/testrunner/infra/gcp/setup.sh <project-id> --destroy
    ```
 
-Der Terraform-Zustand liegt in der Cloud Shell unter `~/testrunner/infra/gcp/terraform.tfstate` (bleibt dort
-erhalten, nicht im Git).
+The script writes `terraform.tfvars` from [`terraform.tfvars.example`](terraform.tfvars.example) on the first
+run. Edit `repos` and the budget there.
 
-## Kosten
+**Keep the Terraform state.** `terraform.tfstate` stays on the machine where you ran the setup and is not
+committed. Without it Terraform can no longer change or remove what it created.
 
-Gerechnet wird pro Build-Minute. Cloud Build hat ein monatliches Gratis-Kontingent im Standard-Pool
-(`E2_MEDIUM`); **vor dem Einrichten auf der Google-Preisseite prüfen**, wie gross es aktuell ist. Grössere
-Maschinen (`machine = "E2_HIGHCPU_8"`) sind schneller, aber nicht gratis. Das Budget meldet sich per E-Mail,
-es stoppt Builds nicht von selbst.
+## Settings
 
-## Offen bis zum ersten echten Lauf (PBI 6)
+| Variable | Default | Notes |
+|---|---|---|
+| `project_id` | | Google Cloud project for the runner |
+| `billing_account` | | for the budget alert |
+| `budget_currency` | `CHF` | must be the billing account's currency, otherwise Google rejects the budget (error 400) |
+| `budget_amount` | `5` | monthly; above 50 needs a deliberate code change |
+| `runner_ref` | `main` | git ref of this repository that builds install |
+| `build_image` | `mcr.microsoft.com/playwright:v1.65.1-noble` | Node.js and Playwright browsers included; keep in line with the project's Playwright version |
+| `repos[].base` | `main` | target branch of the pull requests |
+| `repos[].mode` | `on_demand` | `on_demand` or `push` |
+| `repos[].run_prefix` | `gcbrun/` | `""` turns the run branch trigger off |
+| `repos[].machine` | `E2_MEDIUM` | Cloud Build machine type; larger ones are faster but cost more |
+| `repos[].timeout_min` | `60` | whole build |
 
-- **Entschieden (PO 01.12.2026):** `willinsight-ch/testrunner` wird öffentlich, damit Cloud Build den Runner ohne Schlüssel installieren kann. Vor dem ersten Cloud-Lauf prüfen, dass das Repo öffentlich ist.
+## Costs
 
-- Prüfen, dass der Cloud-Build-Checkout den `.git`-Ordner behält und `origin` holen kann (`build-step.sh`).
-- Dauer und Kosten eines vollen multichannel-lab-Laufs messen; danach Maschinentyp festlegen.
-- Das Standard-Bild `mcr.microsoft.com/playwright:v1.65.1-noble` passt zu multichannel-lab (Playwright 1.65.1); bei einem Versionswechsel im Projekt `build_image` mitziehen.
+Cloud Build charges per build minute, with a monthly free allowance on the default machine type. Check the
+current numbers on the [Cloud Build pricing page](https://cloud.google.com/build/pricing) before you set it up.
+The budget only sends e-mails; it does not stop builds.
+
+## Notes
+
+- If you run Terraform on Windows, the build script is still sent with Unix line endings (`.gitattributes` and
+  a safeguard in `main.tf`).
+- A full merge test inside the cloud would need a read-only GitHub token in Secret Manager. This module
+  deliberately avoids stored secrets.
+- `.terraform.lock.hcl` contains provider hashes for Linux and Windows.

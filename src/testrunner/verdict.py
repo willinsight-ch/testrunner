@@ -1,4 +1,4 @@
-"""Verdict rules (taken over from the JOB_HUB test runner): only PASSED is green.
+"""Verdict rules: only PASSED is green.
 
 Step verdicts:
 * ``PASSED``  - the command ended with exit code 0

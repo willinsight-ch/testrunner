@@ -5,6 +5,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 from testrunner.config import Step
 from testrunner.execute import run_step, summary_counts
 
@@ -56,6 +58,21 @@ def test_timeout_stops_the_whole_tree(tmp_path: Path, monkeypatch) -> None:  # t
     monkeypatch.setattr("testrunner.execute.time.monotonic", _fast_clock())
     res = run_step(step(code, timeout_min=1), tmp_path, tmp_path / "l")
     assert res.verdict == "TIMEOUT"
+    time.sleep(4)
+    assert not marker.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX; Windows cleans up by job")
+def test_leftover_children_are_stopped_when_the_step_ends(tmp_path: Path) -> None:
+    # e.g. a dev server started by a test tool that outlives it: it must not block the next step
+    marker = tmp_path / "child-alive"
+    child = f"import time, pathlib; time.sleep(3); pathlib.Path(r'{marker}').touch()"
+    code = (
+        "import subprocess, sys; "
+        f"subprocess.Popen([sys.executable, '-c', {child!r}], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
+    )
+    res = run_step(step(code), tmp_path, tmp_path / "l")
+    assert res.verdict == "PASSED"
     time.sleep(4)
     assert not marker.exists()
 
