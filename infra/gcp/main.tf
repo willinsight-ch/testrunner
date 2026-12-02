@@ -27,7 +27,9 @@ resource "google_project_iam_member" "build_logs" {
 }
 
 locals {
-  build_step = replace(file("${path.module}/build-step.sh"), "\r", "") # CRLF-safe (Windows checkout)
+  # CRLF-safe: a Windows checkout may have changed the line endings.
+  fetch_step = replace(file("${path.module}/fetch-step.sh"), "\r", "")
+  build_step = replace(file("${path.module}/build-step.sh"), "\r", "")
   repos      = { for r in var.repos : r.name => r }
 }
 
@@ -56,6 +58,17 @@ resource "google_cloudbuild_trigger" "pr" {
   build {
     timeout = "${each.value.timeout_min * 60}s"
     tags    = ["testrunner", each.key]
+
+    step {
+      id         = "fetch"
+      name       = "gcr.io/cloud-builders/git"
+      entrypoint = "bash"
+      args       = ["-c", local.fetch_step]
+      env = [
+        "BASE_BRANCH=$_BASE_BRANCH",
+        "HEAD_BRANCH=$_HEAD_BRANCH",
+      ]
+    }
 
     step {
       id         = "testrunner"
@@ -103,6 +116,17 @@ resource "google_cloudbuild_trigger" "run_branch" {
   build {
     timeout = "${each.value.timeout_min * 60}s"
     tags    = ["testrunner", each.key]
+
+    step {
+      id         = "fetch"
+      name       = "gcr.io/cloud-builders/git"
+      entrypoint = "bash"
+      args       = ["-c", local.fetch_step]
+      env = [
+        "BASE_BRANCH=${each.value.base}",
+        "HEAD_BRANCH=$BRANCH_NAME",
+      ]
+    }
 
     step {
       id         = "testrunner"
