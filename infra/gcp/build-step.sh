@@ -7,4 +7,8 @@ set -euo pipefail
 export PATH="$$HOME/.local/bin:$$PATH"
 curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null
 uv tool install --quiet "git+https://github.com/willinsight-ch/testrunner@$${RUNNER_REF}"
-testrunner run --worker "cloudbuild-$${PROJECT_NAME}" --results /workspace/.testrunner/runs
+# Not the last command on purpose: bash would exec it and make it PID 1 of the container, and a PID 1 that
+# does not reap orphans leaves stopped dev servers as zombies (they then block the next step's server).
+rc=0
+testrunner run --worker "cloudbuild-$${PROJECT_NAME}" --results /workspace/.testrunner/runs || rc=$$?
+exit "$$rc"
