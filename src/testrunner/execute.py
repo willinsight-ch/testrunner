@@ -101,6 +101,7 @@ def run_step(
                 break
             time.sleep(0.2)
         proc.wait()
+        _stop_leftovers(proc)
         reader.join(timeout=10)
 
     duration = round(time.monotonic() - started, 1)
@@ -142,6 +143,28 @@ def summary_counts(lines: list[str]) -> dict[str, int]:
                 counts[key] = counts.get(key, 0) + int(number)
             return counts
     return {}
+
+
+def _stop_leftovers(proc: subprocess.Popen[bytes]) -> None:
+    """Stop processes the step left behind (e.g. a dev server), so they cannot block the next step.
+
+    POSIX only: the step runs in its own process group, which outlives its leader. On Windows the children
+    of a finished process cannot be found reliably; a timeout still stops the whole tree there.
+    """
+    if IS_WINDOWS:
+        return
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError, OSError):
+            return
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.killpg(proc.pid, 0)
+            except (ProcessLookupError, PermissionError, OSError):
+                return
+            time.sleep(0.1)
 
 
 def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
