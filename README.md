@@ -109,3 +109,7 @@ uv run pytest -q
 uv run ruff check .
 uv run mypy
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
