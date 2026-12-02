@@ -1,7 +1,7 @@
 [project]
 name = "willinsight-testrunner"
 version = "0.1.0"
-description = "Generic test runner for willinsight projects (local and Google Cloud Build), no GitHub Actions"
+description = "Generic test runner for repositories without GitHub Actions: local workers and Google Cloud Build"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []

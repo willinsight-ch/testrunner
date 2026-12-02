@@ -1,4 +1,4 @@
-# Beispiel: volle Testsuite von multichannel-lab (wird mit PBI 4 dort eingecheckt)
+# Example: a full test suite (backend, frontend, browser tests)
 [project]
 name = "multichannel-lab"
 

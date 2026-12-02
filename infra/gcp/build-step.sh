@@ -10,7 +10,7 @@ uv tool install --quiet "git+https://github.com/willinsight-ch/testrunner@$${RUN
 git config --global user.email testrunner@localhost
 git config --global user.name testrunner
 # Cloud Build checks out a shallow copy at the PR head; the merge needs history and the base branch.
-# VERIFY on the first live run (PBI 6): that the checkout keeps its .git folder and origin can be fetched.
+# If the checkout has no usable .git folder, the fetch below fails and the build is red.
 git fetch --quiet --unshallow origin || true
 git fetch --quiet origin "+refs/heads/$${BASE_BRANCH}:refs/remotes/origin/$${BASE_BRANCH}" \
   "+refs/heads/$${HEAD_BRANCH}:refs/remotes/origin/$${HEAD_BRANCH}"
