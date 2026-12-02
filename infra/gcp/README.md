@@ -1,7 +1,7 @@
 # testrunner on Google Cloud Build (Terraform)
 
-Sets up a Google Cloud project so that pull requests of the listed repositories are tested in Google Cloud Build
-as `base + branch`, with no machine of your own running. The check mark on the pull request comes from the
+Sets up a Google Cloud project so that commits of the listed repositories are tested in Google Cloud Build,
+with no machine of your own running. The check mark on the pull request comes from the
 Google Cloud Build GitHub App. No GitHub Actions, no key files.
 
 ## What gets created
@@ -10,7 +10,7 @@ Google Cloud Build GitHub App. No GitHub Actions, no key files.
 |---|---|
 | APIs: Cloud Build, Billing Budgets, Logging, IAM | needed by the rest |
 | Service account `testrunner-build` | builds run as this account; it may only write logs, no key file |
-| Trigger `testrunner-<name>` per repository | tests a pull request to `base` (see *When a run starts*) |
+| Trigger `testrunner-<name>` per repository | tests the head commit of a pull request to `base` (see *When a run starts*) |
 | Trigger `testrunner-<name>-run` per repository | tests a commit pushed to a branch `gcbrun/<anything>` |
 | Monthly budget with alerts at 50, 90 and 100 % | e-mail alert only; it does **not** stop builds |
 
@@ -19,18 +19,27 @@ Adding a repository is one more entry under `repos` in `terraform.tfvars`. The r
 
 ## When a run starts
 
-Runs cost build minutes, so by default nothing runs on every push:
+Runs cost build minutes, so by default nothing runs on every push.
+
+Cloud Build tests the commit it checked out **as it is**. Build steps get no GitHub credentials (only Cloud
+Build's own checkout has them), so the cloud cannot fetch the base branch and merge by itself. To test a pull
+request the way it would look after the merge (`base + branch`), push a merge commit to a run branch:
+
+```bash
+git fetch origin main <branch>
+git switch --detach origin/<branch>
+git merge --no-edit origin/main
+git push origin HEAD:refs/heads/gcbrun/pr-<number>
+```
+
+The result is reported on that merge commit (read it with the GitHub checks API, e.g.
+`repos/<owner>/<repo>/commits/<sha>/check-runs`). Delete the run branch afterwards. Set `run_prefix = ""` to turn
+this trigger off.
+
+Two more ways, both test the pull request's head commit only (without `main`):
 
 - **Comment:** an owner or collaborator comments `/gcbrun` on the pull request (again after each new push).
-- **Run branch:** push the pull request's head commit to a branch with the run prefix:
-
-  ```bash
-  git push origin <head-sha>:refs/heads/gcbrun/<name>
-  ```
-
-  The result is reported on that commit, so it shows on the pull request whose head it is. Delete the branch
-  afterwards. This suits automated agents that cannot post the comment. Set `run_prefix = ""` to turn it off.
-- **Every push:** set `mode = "push"` for the repository. Simple, but costs add up quickly on busy repositories.
+- **Every push:** set `mode = "push"` for the repository. Costs add up quickly on busy repositories.
 
 ## Set up
 
@@ -97,4 +106,6 @@ The budget only sends e-mails; it does not stop builds.
 
 - If you run Terraform on Windows, the build script is still sent with Unix line endings (`.gitattributes` and
   a safeguard in `main.tf`).
+- A full merge test inside the cloud would need a read-only GitHub token in Secret Manager. This module
+  deliberately avoids stored secrets.
 - `.terraform.lock.hcl` contains provider hashes for Linux and Windows.

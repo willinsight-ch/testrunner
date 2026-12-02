@@ -28,18 +28,17 @@ resource "google_project_iam_member" "build_logs" {
 
 locals {
   # CRLF-safe: a Windows checkout may have changed the line endings.
-  fetch_step = replace(file("${path.module}/fetch-step.sh"), "\r", "")
   build_step = replace(file("${path.module}/build-step.sh"), "\r", "")
   repos      = { for r in var.repos : r.name => r }
 }
 
-# Trigger 1 per project: a pull request to `base` is tested as «base + branch».
+# Trigger 1 per project: tests the head commit of a pull request to `base` as it is (branch only).
 # The check mark on the PR comes from the Google Cloud Build GitHub App itself.
 resource "google_cloudbuild_trigger" "pr" {
   for_each = local.repos
 
   name            = "testrunner-${each.key}"
-  description     = "testrunner: ${each.value.owner}/${each.value.repo} pull requests (base + branch)"
+  description     = "testrunner: ${each.value.owner}/${each.value.repo} pull requests (head commit)"
   location        = var.trigger_location
   service_account = google_service_account.build.id
   tags            = ["testrunner", each.key]
@@ -60,17 +59,6 @@ resource "google_cloudbuild_trigger" "pr" {
     tags    = ["testrunner", each.key]
 
     step {
-      id         = "fetch"
-      name       = "gcr.io/cloud-builders/git"
-      entrypoint = "bash"
-      args       = ["-c", local.fetch_step]
-      env = [
-        "BASE_BRANCH=$_BASE_BRANCH",
-        "HEAD_BRANCH=$_HEAD_BRANCH",
-      ]
-    }
-
-    step {
       id         = "testrunner"
       name       = var.build_image
       entrypoint = "bash"
@@ -78,8 +66,6 @@ resource "google_cloudbuild_trigger" "pr" {
       env = [
         "RUNNER_REF=${var.runner_ref}",
         "PROJECT_NAME=${each.key}",
-        "BASE_BRANCH=$_BASE_BRANCH",
-        "HEAD_BRANCH=$_HEAD_BRANCH",
       ]
     }
 
@@ -93,9 +79,9 @@ resource "google_cloudbuild_trigger" "pr" {
 }
 
 # Trigger 2 per project (on request, no comment needed): pushing a commit to a branch named
-# «<run_prefix><anything>» tests that commit as «base + commit». An agent starts a run with
-#   git push origin <pr-head-sha>:refs/heads/gcbrun/<name>
-# The check mark lands on that commit, so it shows on the PR whose head it is. Delete the branch afterwards.
+# «<run_prefix><anything>» tests that commit as it is. To test «base + branch», merge locally and push
+# the merge commit:  git push origin HEAD:refs/heads/gcbrun/<name>
+# The result is reported on that commit. Delete the branch afterwards.
 resource "google_cloudbuild_trigger" "run_branch" {
   for_each = { for k, r in local.repos : k => r if r.run_prefix != "" }
 
@@ -118,17 +104,6 @@ resource "google_cloudbuild_trigger" "run_branch" {
     tags    = ["testrunner", each.key]
 
     step {
-      id         = "fetch"
-      name       = "gcr.io/cloud-builders/git"
-      entrypoint = "bash"
-      args       = ["-c", local.fetch_step]
-      env = [
-        "BASE_BRANCH=${each.value.base}",
-        "HEAD_BRANCH=$BRANCH_NAME",
-      ]
-    }
-
-    step {
       id         = "testrunner"
       name       = var.build_image
       entrypoint = "bash"
@@ -136,8 +111,6 @@ resource "google_cloudbuild_trigger" "run_branch" {
       env = [
         "RUNNER_REF=${var.runner_ref}",
         "PROJECT_NAME=${each.key}",
-        "BASE_BRANCH=${each.value.base}",
-        "HEAD_BRANCH=$BRANCH_NAME",
       ]
     }
 

@@ -97,7 +97,7 @@ or in the cloud:
 | Worker | How |
 |---|---|
 | local machine | `testrunner pr <number>` |
-| Google Cloud Build | Terraform module in [`infra/gcp/`](infra/gcp/README.md); runs on request, the check mark comes from the Google Cloud Build GitHub App |
+| Google Cloud Build | Terraform module in [`infra/gcp/`](infra/gcp/README.md); runs on request on a pushed (merge) commit, the check mark comes from the Google Cloud Build GitHub App |
 
 Planned: remote workers over SSH, a worker list (`workers.toml`) and a dispatcher that picks the first free
 worker for pull requests without a result.
