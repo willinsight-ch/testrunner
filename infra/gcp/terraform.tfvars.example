@@ -9,3 +9,7 @@ repos = [
   # Another project is one more line, e.g.:
   # { name = "other-project", owner = "my-org", repo = "other-project", machine = "E2_HIGHCPU_8" },
 ]
+
+# Optional: let an orchestrator (e.g. Agent Engineering) submit builds of exact commits itself (see README).
+# orchestrator = { enabled = true, starters = ["user:you@example.com"] }
+# state_bucket = true

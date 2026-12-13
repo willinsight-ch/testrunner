@@ -79,3 +79,39 @@ variable "build_image" {
   type        = string
   default     = "mcr.microsoft.com/playwright:v1.65.1-noble"
 }
+
+variable "orchestrator" {
+  description = <<-EOT
+    Optional: lets an orchestrator (e.g. Agent Engineering) submit builds of exact commits itself.
+    enabled: create the two buckets and the starter account (default false: nothing is created).
+    starters: who may use the starter account by impersonation, e.g. ["user:me@example.com"]. No key files.
+    location: bucket location. Retention/deletion in days.
+  EOT
+  type = object({
+    enabled                = bool
+    starters               = optional(list(string), [])
+    location               = optional(string, "europe-west6")
+    inputs_delete_days     = optional(number, 7)
+    results_retention_days = optional(number, 30)
+    results_delete_days    = optional(number, 365)
+  })
+  default = { enabled = false }
+  validation {
+    condition     = !var.orchestrator.enabled || length(var.orchestrator.starters) > 0
+    error_message = "orchestrator.starters: at least one principal (e.g. \"user:me@example.com\") when enabled."
+  }
+  validation {
+    condition     = alltrue([for s in var.orchestrator.starters : can(regex("^(user|group|serviceAccount):[^@\\s]+@[^@\\s]+$", s))])
+    error_message = "orchestrator.starters: entries like \"user:me@example.com\"."
+  }
+  validation {
+    condition     = var.orchestrator.results_delete_days > var.orchestrator.results_retention_days
+    error_message = "results_delete_days must be larger than results_retention_days."
+  }
+}
+
+variable "state_bucket" {
+  description = "Create a versioned bucket <project_id>-tfstate for the Terraform state (move the state there once, see README)"
+  type        = bool
+  default     = false
+}

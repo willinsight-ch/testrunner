@@ -96,6 +96,48 @@ committed. Without it Terraform can no longer change or remove what it created.
 | `repos[].machine` | `E2_MEDIUM` | Cloud Build machine type; larger ones are faster but cost more |
 | `repos[].timeout_min` | `60` | whole build |
 
+## Builds submitted by an orchestrator (optional)
+
+An orchestrator such as Agent Engineering can test an exact commit itself, also a commit that is not on GitHub,
+without a trigger and without write access to the repository. Turn it on in `terraform.tfvars`:
+
+```hcl
+orchestrator = {
+  enabled  = true
+  starters = ["user:you@example.com"]  # who may use the starter account by impersonation
+}
+state_bucket = true                     # optional: bucket for the Terraform state
+```
+
+| Resource | Purpose |
+|---|---|
+| Bucket `<project>-orchestrator-inputs` | git bundle, testrunner config and run script of one run; deleted after 7 days. The build account has no right on it; the build fetches its own inputs through short-lived signed URLs |
+| Bucket `<project>-orchestrator-results` | results of each build; the build account may only create objects; kept at least 30 days (retention policy), deleted after 365 |
+| Service account `testrunner-starter` | submits builds that run as `testrunner-build`, reads their logs and results; used by impersonation only (`gcloud --impersonate-service-account=...`), no key file |
+| Bucket `<project>-tfstate` (if `state_bucket = true`) | versioned Terraform state |
+
+The orchestrator brings its own build configuration (`gcloud builds submit --no-source --config ...`); this
+module only provides the rights and the storage. Nothing changes for the triggers.
+
+### Move the Terraform state
+
+After the first apply with `state_bucket = true`, move the local state once:
+
+```bash
+cat > backend.tf <<EOF
+terraform {
+  backend "gcs" {
+    bucket = "<project-id>-tfstate"
+    prefix = "testrunner"
+  }
+}
+EOF
+terraform init -migrate-state
+```
+
+From then on any machine with `gcloud` and `terraform` (e.g. Cloud Shell) can change the setup. Keep `backend.tf`
+next to your `terraform.tfvars`; neither is committed.
+
 ## Costs
 
 Cloud Build charges per build minute, with a monthly free allowance on the default machine type. Check the
